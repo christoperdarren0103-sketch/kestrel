@@ -1,27 +1,9 @@
 import { displayWidth, padEnd, truncate, truncateAnsi, wrapLongLine, wrapWordsText } from '../util/text.js';
 
-// Styled inline hint: [['enter', 'send'], ['esc', 'cancel']]
-export function keyHint(painter, pairs) {
-  return pairs
-    .map(([key, label]) => `${painter.fg('accent', key, { bold: true })} ${painter.fg('muted', label)}`)
-    .join(painter.fg('dim', '  ·  '));
-}
+// ---------------------------------------------------------------------------
+// Simple menu panel (no box, just list with selection indicator)
+// ---------------------------------------------------------------------------
 
-function frameTop(painter, width, title) {
-  const p = painter;
-  const maxTitle = Math.max(0, width - 6);
-  const t = truncate(String(title || ''), maxTitle);
-  const tw = displayWidth(t);
-  const fill = Math.max(0, width - 5 - tw);
-  return `${p.fg('border', '╭─')} ${p.fg('accent', t, { bold: true })}${' '}${p.fg('border', '─'.repeat(fill) + '╮')}`;
-}
-
-function frameBottom(painter, width) {
-  return painter.fg('border', '╰' + '─'.repeat(Math.max(0, width - 2)) + '╯');
-}
-
-// Build a framed menu/list panel plus a hint row below it. Rows are windowed
-// around selectedIndex so the panel never grows past maxRows content rows.
 export function buildMenuPanel({
   painter,
   cols,
@@ -34,8 +16,6 @@ export function buildMenuPanel({
 }) {
   const p = painter;
   const width = Math.max(12, Math.min(cols, 84));
-  const inner = width - 2;
-  const contentWidth = Math.max(1, inner - 2); // one space of padding each side
   const total = rows.length;
   const visibleMax = Math.max(1, Math.min(maxRows, total));
   const sel = Math.max(0, Math.min(selectedIndex, Math.max(0, total - 1)));
@@ -45,45 +25,49 @@ export function buildMenuPanel({
   }
   const visible = rows.slice(start, start + visibleMax);
   const hasDesc = visible.some((r) => r.description);
-  // Compute label column width from all visible rows.
+
   let labelW;
   if (!hasDesc) {
-    labelW = contentWidth;
+    labelW = width - 4;
   } else {
     const maxLabel = visible.reduce((m, r) => Math.max(m, displayWidth(r.label)), 0);
-    labelW = Math.min(maxLabel, Math.max(8, Math.floor(contentWidth * 0.48)));
-    labelW = Math.min(labelW, Math.max(4, contentWidth - 12));
+    labelW = Math.min(maxLabel, Math.max(8, Math.floor((width - 4) * 0.48)));
+    labelW = Math.min(labelW, Math.max(4, width - 16));
   }
-  const descW = hasDesc ? contentWidth - labelW - 2 : 0;
+  const descW = hasDesc ? width - 4 - labelW - 2 : 0;
+
   const lines = [];
-  const titleText = total > visibleMax ? `${title}  ${sel + 1}/${total}` : title;
-  lines.push(frameTop(p, width, titleText));
+  if (title) {
+    lines.push('  ' + p.fg('accentStrong', title, { bold: true }));
+  }
   for (let i = 0; i < visible.length; i++) {
     const row = visible[i];
     const absolute = start + i;
     const selected = absolute === sel;
     let body;
     if (selected) {
+      const prefix = p.fg('accent', '> ', { bold: true });
       if (hasDesc && descW > 1) {
         const label = padEnd(truncate(row.label, labelW), labelW);
         const desc = padEnd(truncate(row.description || '', descW), descW);
-        const text = ' ' + label + '  ' + desc + ' ';
-        body = p.bg('selectionBg', text, { fg: 'selectionFg', bold: true });
+        body = prefix + p.fg('bright', label, { bold: true }) + '  ' + p.fg('muted', desc);
       } else {
-        const label = padEnd(truncate(row.label, contentWidth), contentWidth);
-        body = p.bg('selectionBg', ' ' + label + ' ', { fg: 'selectionFg', bold: true });
+        const label = padEnd(truncate(row.label, width - 4), width - 4);
+        body = prefix + p.fg('bright', label, { bold: true });
       }
-    } else if (hasDesc && descW > 1) {
-      const label = padEnd(truncate(row.label, labelW), labelW);
-      const desc = padEnd(truncate(row.description || '', descW), descW);
-      body = ' ' + p.fg(row.tone || 'accent', label, { bold: true }) + '  ' + p.fg('muted', desc) + ' ';
     } else {
-      const label = padEnd(truncate(row.label, contentWidth), contentWidth);
-      body = ' ' + p.fg(row.tone || 'accent', label, { bold: true }) + ' ';
+      if (hasDesc && descW > 1) {
+        const label = padEnd(truncate(row.label, labelW), labelW);
+        const desc = padEnd(truncate(row.description || '', descW), descW);
+        body = '  ' + p.fg(row.tone || 'accent', label, { bold: true }) + '  ' + p.fg('muted', desc);
+      } else {
+        const label = padEnd(truncate(row.label, width - 4), width - 4);
+        body = '  ' + p.fg(row.tone || 'accent', label, { bold: true });
+      }
     }
-    lines.push(p.fg('border', '│') + body + p.fg('border', '│'));
+    lines.push(body);
   }
-  lines.push(frameBottom(p, width));
+
   if (hintPairs) {
     const prefix = hintPrefix
       ? `${p.fg('dim', hintPrefix)}  `
@@ -91,18 +75,25 @@ export function buildMenuPanel({
         ? `${p.fg('dim', `${sel + 1}/${total}`)}  `
         : '  ';
     const hint = prefix + keyHint(p, hintPairs);
-    lines.push('  ' + truncateAnsi(hint, Math.max(4, cols - 3)));
+    lines.push('', '  ' + truncateAnsi(hint, Math.max(4, cols - 3)));
   }
   return { lines, width, visibleCount: visible.length, windowStart: start };
 }
 
-// Build a modal info/permission panel from plain body lines.
+// ---------------------------------------------------------------------------
+// Simple permission panel (no box)
+// ---------------------------------------------------------------------------
+
 export function buildPermissionPanel({ painter, cols, rows, title, bodyLines = [], hintPairs = null }) {
   const p = painter;
   const width = Math.max(16, Math.min(cols, 88));
-  const inner = width - 2;
-  const textWidth = Math.max(4, inner - 2);
-  const lines = [frameTop(p, width, title)];
+  const textWidth = Math.max(4, width - 4);
+  const lines = [];
+
+  if (title) {
+    lines.push('  ' + p.fg('accentStrong', title, { bold: true }));
+  }
+
   const rendered = [];
   for (const raw of bodyLines) {
     const line = String(raw ?? '');
@@ -120,7 +111,8 @@ export function buildPermissionPanel({ painter, cols, rows, title, bodyLines = [
     const chunks = wrapLongLine(text, textWidth);
     for (const chunk of chunks) rendered.push({ text: chunk, tone });
   }
-  const maxBody = Math.max(3, rows - 5); // top+bottom borders + hint line + cursor margin
+
+  const maxBody = Math.max(3, rows - 5);
   let shown = rendered;
   if (rendered.length > maxBody) {
     const tail = Math.min(Math.floor(maxBody / 3), 2);
@@ -132,23 +124,36 @@ export function buildPermissionPanel({ painter, cols, rows, title, bodyLines = [
     ];
   }
   for (const item of shown) {
-    const padded = padEnd(item.text, inner - 2);
+    const padded = padEnd(item.text, textWidth);
     let styled;
-    if (item.tone === 'add') styled = p.bg('addBg', p.fg('add', ' ' + padded + ' '));
-    else if (item.tone === 'del') styled = p.bg('delBg', p.fg('del', ' ' + padded + ' '));
-    else if (item.tone === 'cmd') styled = p.fg('accent', ' ' + padded + ' ', { bold: true });
-    else if (item.tone === 'dim') styled = p.fg('muted', ' ' + padded + ' ');
-    else styled = ' ' + padded + ' ';
-    lines.push(p.fg('border', '│') + styled + p.fg('border', '│'));
+    if (item.tone === 'add') styled = p.fg('add', '  ' + padded);
+    else if (item.tone === 'del') styled = p.fg('del', '  ' + padded);
+    else if (item.tone === 'cmd') styled = p.fg('accent', '  ' + padded, { bold: true });
+    else if (item.tone === 'dim') styled = p.fg('muted', '  ' + padded);
+    else styled = '  ' + padded;
+    lines.push(styled);
   }
-  lines.push(frameBottom(p, width));
+
   if (hintPairs) {
-    lines.push('  ' + truncateAnsi(keyHint(p, hintPairs), Math.max(4, cols - 3)));
+    lines.push('', '  ' + truncateAnsi(keyHint(p, hintPairs), Math.max(4, cols - 3)));
   }
   return { lines, width };
 }
 
-// A slim rule with an optional inline label, used for headers and summaries.
+// ---------------------------------------------------------------------------
+// Key hint
+// ---------------------------------------------------------------------------
+
+export function keyHint(painter, pairs) {
+  return pairs
+    .map(([key, label]) => `${painter.fg('accent', key, { bold: true })} ${painter.fg('muted', label)}`)
+    .join(painter.fg('dim', '  ·  '));
+}
+
+// ---------------------------------------------------------------------------
+// Simple rule
+// ---------------------------------------------------------------------------
+
 export function rule(painter, width, label = '') {
   const p = painter;
   if (!label) return p.fg('border', '─'.repeat(Math.max(0, width)));

@@ -8,8 +8,6 @@ import { keyHint } from './widgets.js';
 // Small helpers
 // ---------------------------------------------------------------------------
 
-// Shorten a path or identifier in the middle so both the start and the end
-// stay readable on narrow terminals.
 export function shortenMiddle(text, width) {
   const s = String(text ?? '');
   if (width <= 0) return '';
@@ -19,7 +17,6 @@ export function shortenMiddle(text, width) {
   const avail = width - 1;
   const head = Math.ceil(avail * 0.55);
   const tail = avail - head;
-  // Build from code points so surrogate pairs are never split.
   const chars = [...s];
   let left = '';
   let w = 0;
@@ -45,7 +42,7 @@ function wrapPlain(text, width) {
 }
 
 // ---------------------------------------------------------------------------
-// Banner
+// Banner (minimal, single line like Claude Code)
 // ---------------------------------------------------------------------------
 
 export function renderBanner({
@@ -61,68 +58,40 @@ export function renderBanner({
   autoApprove = false,
 }) {
   const p = painter;
-  const width = Math.max(12, cols);
-  const boxWidth = Math.max(18, Math.min(width - 4, 84));
-  const inner = boxWidth - 4;
   const lines = [];
-  const border = (s) => p.fg('border', s);
-  lines.push('  ' + border('╭' + '─'.repeat(boxWidth - 2) + '╮'));
-  const row = (content) => {
-    const clipped = truncateAnsi(content, inner);
-    lines.push('  ' + border('│') + ' ' + padEnd(clipped, inner) + ' ' + border('│'));
-  };
+  const width = Math.max(12, cols);
 
-  const title = p.fg('accentStrong', '◆ Kestrel', { bold: true });
-  row(title + p.fg('dim', `  v${version}`));
-  row(p.fg('muted', 'Coding agent for your terminal'));
-  row('');
-
-  const modelText = `${providerLabel ? providerLabel + ' / ' : ''}${model || 'unknown'}`;
-  const info = [
-    ['model', modelText],
-    ['workspace', String(cwd || '')],
-    ['session', `${sessionId || 'new'} · ${theme} theme`],
+  // Single line: Kestrel v0.1.0  •  anthropic/claude-sonnet-4-5  •  ~/project
+  const parts = [
+    p.fg('accentStrong', 'Kestrel', { bold: true }),
+    p.fg('dim', `v${version}`),
+    p.fg('muted', '•'),
+    p.fg('text', model ? `${providerLabel}/${model}` : 'no model'),
+    p.fg('muted', '•'),
+    p.fg('muted', cwd ? shortenMiddle(cwd, 30) : 'no workspace'),
   ];
-  const aligned = inner >= 38;
-  if (aligned) {
-    const labelW = 9;
-    const valueW = Math.max(8, inner - labelW - 1);
-    const modelValue = truncate(modelText, valueW);
-    const wsValue = shortenMiddle(String(cwd || ''), valueW);
-    const sessValue = truncate(`${sessionId || 'new'} · ${theme} theme`, valueW);
-    row(p.fg('dim', padEnd('model', labelW)) + ' ' + p.fg('text', modelValue));
-    row(p.fg('dim', padEnd('workspace', labelW)) + ' ' + p.fg('muted', wsValue));
-    row(p.fg('dim', padEnd('session', labelW)) + ' ' + p.fg('muted', sessValue));
-  } else {
-    for (const [label, value] of info) {
-      row(p.fg('dim', label));
-      if (label === 'workspace') row(p.fg('muted', shortenMiddle(value, inner)));
-      else row(p.fg(label === 'model' ? 'text' : 'muted', truncate(value, inner)));
-    }
-  }
-  if (planMode || autoApprove) {
-    const flags = [];
-    if (planMode) flags.push(p.fg('warning', 'plan mode · read-only'));
-    if (autoApprove) flags.push(p.fg('success', 'auto-approve · no prompts'));
-    row(flags.join(p.fg('dim', '  ·  ')));
-  }
-  lines.push('  ' + border('╰' + '─'.repeat(boxWidth - 2) + '╯'));
+  if (planMode) parts.push(p.fg('muted', '•'), p.fg('warning', 'plan mode', { bold: true }));
+  if (autoApprove) parts.push(p.fg('muted', '•'), p.fg('success', 'auto-approve', { bold: true }));
 
+  lines.push('  ' + parts.join(' '));
+  lines.push('');
+
+  // Hint line
   const hintPairs =
     width >= 62
       ? [
           ['/', 'commands'],
           ['@', 'files or images'],
           ['shift+tab', 'plan mode'],
-          ['/help', 'shortcuts'],
         ]
       : [
           ['/', 'commands'],
           ['@', 'files'],
           ['shift+tab', 'plan'],
-          ['/help', 'keys'],
         ];
   lines.push('  ' + truncateAnsi(keyHint(p, hintPairs), Math.max(4, width - 3)));
+  lines.push('');
+
   return lines;
 }
 
@@ -136,12 +105,12 @@ export function renderUserLines({ painter, text = '', attachments = [], skipped 
   const raw = String(text ?? '');
   const textLines = raw.split('\n');
   if (raw.length > 0) {
-    lines.push('  ' + p.fg('accent', '❯', { bold: true }) + ' ' + p.fg('bright', textLines[0]));
+    lines.push('  ' + p.fg('accent', '>', { bold: true }) + ' ' + p.fg('bright', textLines[0]));
     for (let i = 1; i < textLines.length; i++) {
       lines.push('    ' + p.fg('bright', textLines[i]));
     }
   } else {
-    lines.push('  ' + p.fg('accent', '❯', { bold: true }));
+    lines.push('  ' + p.fg('accent', '>', { bold: true }));
   }
   if ((attachments && attachments.length > 0) || (skipped && skipped.length > 0)) {
     const summary = attachmentSummary(attachments || [], skipped || [], 100000);
@@ -170,32 +139,17 @@ export function toolLabel(name) {
 function paintDisplayLine(painter, text, tone) {
   const p = painter;
   switch (tone) {
-    case 'error':
-      return p.fg('error', text);
-    case 'warning':
-      return p.fg('warning', text);
-    case 'success':
-      return p.fg('success', text);
-    case 'add':
-    case 'diff-add':
-      return p.fg('add', text);
-    case 'del':
-    case 'diff-del':
-      return p.fg('del', text);
-    case 'info':
-      return p.fg('info', text);
-    case 'dim':
-      return p.fg('dim', text);
-    case 'muted':
-      return p.fg('muted', text);
-    case 'text':
-      return p.fg('text', text);
-    case 'code':
-      return p.fg('code', text);
-    case 'accent':
-      return p.fg('accent', text, { bold: true });
-    default:
-      return p.fg('muted', text);
+    case 'error': return p.fg('error', text);
+    case 'warning': return p.fg('warning', text);
+    case 'success': return p.fg('success', text);
+    case 'add': case 'diff-add': return p.fg('add', text);
+    case 'del': case 'diff-del': return p.fg('del', text);
+    case 'info': return p.fg('info', text);
+    case 'dim': case 'muted': return p.fg('muted', text);
+    case 'text': return p.fg('text', text);
+    case 'code': return p.fg('code', text);
+    case 'accent': return p.fg('accent', text, { bold: true });
+    default: return p.fg('muted', text);
   }
 }
 
@@ -208,39 +162,29 @@ export function renderToolLines({ painter, cols = 80, call, outcome }) {
   const warnTone = display.tone === 'warning' || denied;
   const label = toolLabel(call && call.name);
   const targetRaw = String(display.target != null ? display.target : '').replace(/\s+/g, ' ').trim();
-  const maxTarget = Math.max(8, width - 2 - 2 - 1 - label.length - 2);
+  const maxTarget = Math.max(8, width - 2 - label.length - 4);
   const target = truncate(targetRaw, maxTarget);
   const color = ok ? 'tool' : warnTone ? 'warning' : 'error';
   const glyphColor = ok ? 'accent' : color;
+
   let first = '  ' + p.fg(glyphColor, '●') + ' ' + p.fg(color, label, { bold: true });
-  if (target) first += p.fg('muted', `(${target})`);
+  if (target) first += p.fg('muted', ` ${target}`);
   const lines = [truncateAnsi(first, width - 1)];
 
   const meta = String(display.meta || '');
   const detailLines = Array.isArray(display.lines) ? display.lines : [];
-  const arrow = p.fg('dim', '↳ ');
   const metaTone = ok ? 'muted' : warnTone ? 'warning' : 'error';
-  let arrowUsed = false;
   if (meta) {
-    lines.push('    ' + arrow + paintDisplayLine(p, truncate(meta, Math.max(8, width - 7)), metaTone));
-    arrowUsed = true;
+    lines.push('    ' + p.fg('muted', '↳') + ' ' + paintDisplayLine(p, truncate(meta, Math.max(8, width - 7)), metaTone));
   }
   const detailWidth = Math.max(8, width - 7);
   for (const entry of detailLines) {
     const raw = typeof entry === 'string' ? entry : entry && entry.text != null ? String(entry.text) : '';
-    if (raw === '' && meta) {
-      lines.push('');
-      continue;
-    }
+    if (raw === '' && meta) { lines.push(''); continue; }
     const tone = entry && typeof entry === 'object' ? entry.tone : 'muted';
     const clipped = truncate(raw, detailWidth);
     const painted = paintDisplayLine(p, clipped, tone);
-    if (!meta && !arrowUsed) {
-      lines.push('    ' + arrow + painted);
-      arrowUsed = true;
-    } else {
-      lines.push('      ' + painted);
-    }
+    lines.push(meta ? '      ' + painted : '    ' + p.fg('muted', '↳') + ' ' + painted);
   }
   return lines;
 }

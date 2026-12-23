@@ -40,7 +40,6 @@ export class TerminalUI {
           if (this.keyHandler) this.keyHandler(key);
           else if (this.router) this.router(key);
         } catch (err) {
-          // A bug in a key handler should not leave the terminal in raw mode.
           this.stop();
           throw err;
         }
@@ -187,8 +186,6 @@ export class TerminalUI {
     if (this.spinner.shown) this.write('\r\x1b[2K' + truncateAnsi(this._spinnerLine(), Math.max(4, this.cols - 1)));
   }
 
-  // Stop and erase the spinner. Cursor visibility is restored; callers that
-  // draw a modal block will hide it again through drawBlock().
   stopSpinner() {
     if (this.spinner.timer) {
       clearInterval(this.spinner.timer);

@@ -444,18 +444,15 @@ export function applyCompletion(text, context, replacement) {
 }
 
 // ---------------------------------------------------------------------------
-// Prompt block rendering
+// Prompt block rendering (Claude Code style - simple, no boxes)
 // ---------------------------------------------------------------------------
 
 const PLACEHOLDER = 'Ask Kestrel to build, fix, or explain…';
-const MARGIN = 2;
-const MAX_BOX_WIDTH = 110;
 
 function buildPopupLines(painter, cols, height, popup) {
   if (!popup || !Array.isArray(popup.rows) || popup.rows.length === 0) return [];
-  // A popup needs at least one row plus top/bottom borders; below that, skip it.
   if (height < 7) return [];
-  const budget = height - 4; // leave room for 1 input row, 2 borders and 1 hint
+  const budget = height - 4;
   const showHints = budget >= 4;
   const maxRows = Math.max(1, Math.min(popup.maxRows || 8, budget - (showHints ? 3 : 2)));
   const hintPairs =
@@ -472,7 +469,7 @@ function buildPopupLines(painter, cols, height, popup) {
           ['enter', 'insert'],
           ['esc', 'close'],
         ]);
-  const panelCols = Math.max(12, Math.min(cols - MARGIN * 2, 84));
+  const panelCols = Math.max(12, Math.min(cols - 4, 84));
   const panel = buildMenuPanel({
     painter,
     cols: panelCols,
@@ -483,11 +480,11 @@ function buildPopupLines(painter, cols, height, popup) {
     maxRows,
     hintPrefix: popup.hintPrefix || null,
   });
-  return panel.lines.map((line) => ' '.repeat(MARGIN) + line);
+  return panel.lines.map((line) => '  ' + line);
 }
 
-// Build the entire interactive prompt block: optional completion menu, boxed
-// input, and a hint row. Returns { lines, cursor: { row, col }, width }.
+// Build the entire interactive prompt block: optional completion menu, simple
+// input line, and a hint row. Returns { lines, cursor: { row, col }, width }.
 export function buildPromptBlock({
   painter,
   cols,
@@ -502,53 +499,39 @@ export function buildPromptBlock({
   const p = painter;
   const w = Math.max(12, Number(cols) || 80);
   const h = Math.max(6, Number(height) || 24);
-  const margin = MARGIN;
-  const boxWidth = Math.max(10, Math.min(w - margin * 2, MAX_BOX_WIDTH));
-  const contentWidth = Math.max(1, boxWidth - 6);
   const cur = cursor === null ? text.length : snapCursor(text, cursor);
 
   const popupLines = buildPopupLines(p, w, h, popup);
-  const maxInputRows = Math.max(1, Math.min(7, h - 3 - popupLines.length));
-  const layout = layoutInput(text, cur, contentWidth);
+  const maxInputRows = Math.max(1, Math.min(7, h - 2 - popupLines.length));
+  const layout = layoutInput(text, cur, w - 4);
   const totalRows = layout.rows.length;
   const maxScroll = Math.max(0, totalRows - maxInputRows);
   const scrollTop = Math.max(0, Math.min(Math.max(0, layout.cursorRow - maxInputRows + 1), maxScroll));
 
-  const border = (s) => p.fg('border', s);
   const lines = [...popupLines];
-  lines.push(' '.repeat(margin) + border('╭' + '─'.repeat(boxWidth - 2) + '╮'));
 
+  // Simple prompt line(s) - no box
   const isEmpty = text.length === 0;
-  const placeholder = truncate(PLACEHOLDER, contentWidth);
+  const placeholder = truncate(PLACEHOLDER, w - 4);
   const visibleRows = layout.rows.slice(scrollTop, scrollTop + maxInputRows);
+
   for (let i = 0; i < visibleRows.length; i++) {
     const absRow = scrollTop + i;
     const row = visibleRows[i];
     let styled;
     let shownWidth;
-    if (isEmpty) {
+    if (isEmpty && i === 0) {
       styled = p.fg('dim', placeholder);
       shownWidth = displayWidth(placeholder);
     } else {
       styled = p.fg('bright', row.text);
       shownWidth = displayWidth(row.text);
     }
-    const pad = ' '.repeat(Math.max(0, contentWidth - shownWidth));
-    const glyph = absRow === 0 ? p.fg('accent', '❯', { bold: true }) : ' ';
-    lines.push(
-      ' '.repeat(margin) +
-        border('│') +
-        ' ' +
-        glyph +
-        ' ' +
-        styled +
-        pad +
-        ' ' +
-        border('│'),
-    );
+    const glyph = absRow === 0 ? p.fg('accent', '>', { bold: true }) : ' ';
+    lines.push('  ' + glyph + ' ' + styled);
   }
-  lines.push(' '.repeat(margin) + border('╰' + '─'.repeat(boxWidth - 2) + '╯'));
 
+  // Mode indicator + hints
   const mode = planMode
     ? p.fg('warning', 'plan · read-only', { bold: true })
     : autoApprove
@@ -574,15 +557,14 @@ export function buildPromptBlock({
   } else {
     hint += keyHint(p, pairs);
   }
-  hint = ' '.repeat(margin) + truncateAnsi(hint, Math.max(4, w - margin - 1));
-  lines.push(hint);
+  lines.push('  ' + truncateAnsi(hint, Math.max(4, w - 3)));
 
-  const cursorRow = popupLines.length + 1 + (layout.cursorRow - scrollTop);
-  const cursorCol = margin + 1 + 1 + 2 + layout.cursorCol;
+  const cursorRow = popupLines.length + (layout.cursorRow - scrollTop);
+  const cursorCol = 2 + 1 + 1 + layout.cursorCol; // margin + glyph + space + text start
   return {
     lines,
     cursor: { row: cursorRow, col: cursorCol },
-    width: boxWidth,
+    width: w,
     cursorRow: layout.cursorRow,
     totalRows,
   };
