@@ -1,0 +1,42 @@
+{
+  "name": "kestrel-agent",
+  "version": "0.1.0",
+  "description": "A sharp, open-source coding agent for your terminal and your pocket. Bring your own API key.",
+  "type": "module",
+  "bin": {
+    "kestrel": "bin/kestrel.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "start": "node bin/kestrel.js",
+    "test": "node --test",
+    "check": "node scripts/check.js",
+    "prepublishOnly": "npm test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "ai",
+    "cli",
+    "coding-agent",
+    "terminal",
+    "tui",
+    "anthropic",
+    "openai",
+    "openrouter",
+    "ollama",
+    "termux",
+    "android"
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}
